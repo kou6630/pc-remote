@@ -185,20 +185,38 @@ namespace PcRemoteAgent
             WritePacket(2, Encoding.UTF8.GetBytes(json));
         }
 
-        private static Screen GetSelectedScreen()
+        private static Rectangle GetSelectedBounds()
         {
             Screen[] screens = Screen.AllScreens;
-            if (screens == null || screens.Length == 0) return Screen.PrimaryScreen;
+            if (screens == null || screens.Length == 0) return Screen.PrimaryScreen.Bounds;
             int idx;
             lock (ConfigLock) { idx = MonitorIndex; }
+            if (idx == -1 && screens.Length > 1)
+            {
+                return SystemInformation.VirtualScreen;
+            }
             if (idx < 0 || idx >= screens.Length) idx = 0;
-            return screens[idx];
+            return screens[idx].Bounds;
         }
 
         private static void SendMonitorList()
         {
             Screen[] screens = Screen.AllScreens;
             List<object> list = new List<object>();
+            if (screens.Length > 1)
+            {
+                Rectangle vs = SystemInformation.VirtualScreen;
+                list.Add(new
+                {
+                    index = -1,
+                    primary = false,
+                    width = vs.Width,
+                    height = vs.Height,
+                    x = vs.X,
+                    y = vs.Y,
+                    name = "全画面 (" + screens.Length + "枚) " + vs.Width + "x" + vs.Height
+                });
+            }
             for (int i = 0; i < screens.Length; i++)
             {
                 Rectangle b = screens[i].Bounds;
@@ -243,8 +261,7 @@ namespace PcRemoteAgent
 
                 try
                 {
-                    Screen scr = GetSelectedScreen();
-                    Rectangle bounds = scr.Bounds;
+                    Rectangle bounds = GetSelectedBounds();
                     int outW = Math.Max(160, (int)Math.Round(bounds.Width * scale));
                     int outH = Math.Max(90, (int)Math.Round(bounds.Height * scale));
 
@@ -367,8 +384,7 @@ namespace PcRemoteAgent
 
         private static void MoveToNormalized(double nx, double ny)
         {
-            Screen scr = GetSelectedScreen();
-            Rectangle b = scr.Bounds;
+            Rectangle b = GetSelectedBounds();
             if (nx < 0) nx = 0; if (nx > 1) nx = 1;
             if (ny < 0) ny = 0; if (ny > 1) ny = 1;
             int px = b.X + (int)Math.Round(nx * Math.Max(1, b.Width - 1));
@@ -398,8 +414,7 @@ namespace PcRemoteAgent
             POINT pt;
             if (GetCursorPos(out pt))
             {
-                Screen scr = GetSelectedScreen();
-                Rectangle b = scr.Bounds;
+                Rectangle b = GetSelectedBounds();
                 int nx = Math.Max(b.X, Math.Min(b.X + b.Width - 1, pt.x + dx));
                 int ny = Math.Max(b.Y, Math.Min(b.Y + b.Height - 1, pt.y + dy));
                 MoveToPixel(nx, ny);
@@ -549,7 +564,7 @@ namespace PcRemoteAgent
                         if (msg.ContainsKey("fps")) TargetFps = Math.Max(1, Math.Min(30, GetInt(msg, "fps", TargetFps)));
                         if (msg.ContainsKey("quality")) JpegQuality = Math.Max(15, Math.Min(95, GetInt(msg, "quality", (int)JpegQuality)));
                         if (msg.ContainsKey("scale")) Scale = Math.Max(0.25, Math.Min(1.0, GetDouble(msg, "scale", Scale)));
-                        if (msg.ContainsKey("monitor")) MonitorIndex = Math.Max(0, GetInt(msg, "monitor", MonitorIndex));
+                        if (msg.ContainsKey("monitor")) MonitorIndex = Math.Max(-1, GetInt(msg, "monitor", MonitorIndex));
                     }
                     break;
                 case "move":

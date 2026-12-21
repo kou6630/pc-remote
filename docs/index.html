@@ -111,9 +111,13 @@
     object-fit: contain; display: block;
     user-select: none; -webkit-user-select: none;
     touch-action: none;
+    transform-origin: center center;
+    will-change: transform;
   }
-  #screenCanvas.zoomed {
-    max-width: none; max-height: none;
+  .pill-select {
+    width: auto !important; padding: 4px 8px !important; border-radius: 8px !important;
+    background: var(--panel2) !important; border: 1px solid var(--border) !important;
+    font-size: 12px !important; color: var(--text) !important; flex-shrink: 0;
   }
   #stageOverlay {
     position: absolute; inset: 0; pointer-events: none;
@@ -237,10 +241,12 @@
   <div class="topbar">
     <span id="connDot" class="dot"></span>
     <span id="statText" class="stat">接続中...</span>
+    <select id="topMonitorSelect" class="pill-select" title="表示モニター切替"></select>
     <button id="modeBtn" class="pill active" title="タッチ操作切替">👆 直接タッチ</button>
     <button id="rclickBtn" class="pill" title="右クリック送信">右クリック</button>
-    <button id="zoomBtn" class="pill" title="拡大切替">🔍 フィット</button>
-    <button id="dockToggleBtn" class="pill">🎛️ ドック</button>
+    <button id="scrollUpBtn" class="pill" title="上スクロール">▲</button>
+    <button id="scrollDnBtn" class="pill" title="下スクロール">▼</button>
+    <button id="zoomBtn" class="pill" title="拡大リセット">🔍 100%</button>
     <button id="logoutBtn" class="pill">切断</button>
   </div>
 
@@ -255,11 +261,12 @@
     <div id="modeToast"></div>
   </div>
 
-  <div id="dock">
+  <div id="dock" class="collapsed">
     <div class="dock-tabs">
       <button class="tab-btn active" data-tab="remote">🎛️ リモコン</button>
       <button class="tab-btn" data-tab="keys">⌨️ キーボード</button>
       <button class="tab-btn" data-tab="settings">⚙️ 設定</button>
+      <button id="dockCollapseBtn" class="tab-btn" style="flex:0 0 42px;" title="開閉">▲</button>
     </div>
 
     <div class="dock-body">
@@ -431,7 +438,9 @@
   let editMode = false;
   let editingBtnIdx = -1;
   let touchMode = 'direct'; // 'direct' | 'trackpad'
-  let zoomed = false;
+  let zoomScale = 1;
+  let panX = 0;
+  let panY = 0;
   let activeMods = new Set();
   let frameCount = 0;
   let lastFpsTs = performance.now();
@@ -591,13 +600,30 @@
   function applyQualityPreset() {
     const p = $('qualityPreset').value;
     const map = {
-      low: { fps: 8, quality: 40, scale: 0.5 },
-      mid: { fps: 12, quality: 55, scale: 0.7 },
-      high: { fps: 18, quality: 72, scale: 0.9 }
+      low: { fps: 8, quality: 45, scale: 0.55 },
+      mid: { fps: 12, quality: 62, scale: 0.78 },
+      high: { fps: 18, quality: 78, scale: 1.0 }
     };
     const cfg = map[p] || map.mid;
     cfg.monitor = Number($('monitorSelect').value || 0);
     wsSend({ cmd: 'config', ...cfg });
+  }
+
+  function applyTransform() {
+    if (zoomScale <= 1.01) {
+      zoomScale = 1;
+      panX = 0;
+      panY = 0;
+    } else {
+      const wrap = $('stageWrap').getBoundingClientRect();
+      const maxX = wrap.width * (zoomScale - 0.6);
+      const maxY = wrap.height * (zoomScale - 0.6);
+      panX = Math.max(-maxX, Math.min(maxX, panX));
+      panY = Math.max(-maxY, Math.min(maxY, panY));
+    }
+    canvas.style.transform = `translate(${panX.toFixed(1)}px, ${panY.toFixed(1)}px) scale(${zoomScale.toFixed(3)})`;
+    $('zoomBtn').textContent = `🔍 ${Math.round(zoomScale * 100)}%`;
+    $('zoomBtn').classList.toggle('active', zoomScale > 1.01);
   }
 
   function connectWs() {
@@ -731,19 +757,35 @@
     wsSend({ cmd: 'wheel', delta });
   }, { passive: false });
 
-  // Mobile Touch events (Direct mode & Trackpad mode)
+  // Mobile Touch events (Direct mode, Trackpad mode, and 2-finger Pinch Zoom & Pan)
   let tState = null;
   let lastTapTs = 0;
+  const stageWrap = $('stageWrap');
 
-  canvas.addEventListener('touchstart', (e) => {
+  function touchDist(a, b) {
+    return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  }
+  function touchMid(a, b) {
+    return { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+  }
+
+  stageWrap.addEventListener('touchstart', (e) => {
     e.preventDefault();
     const touches = e.touches;
     if (touches.length === 2) {
       if (tState && tState.longTimer) clearTimeout(tState.longTimer);
+      if (tState && tState.dragging) {
+        wsSend({ cmd: 'up', btn: 'left' });
+      }
+      const mid = touchMid(touches[0], touches[1]);
       tState = {
-        mode: 'two',
-        startY: (touches[0].clientY + touches[1].clientY) / 2,
-        lastY: (touches[0].clientY + touches[1].clientY) / 2,
+        mode: 'pinch',
+        startDist: Math.max(10, touchDist(touches[0], touches[1])),
+        startZoom: zoomScale,
+        startMidX: mid.x,
+        startMidY: mid.y,
+        startPanX: panX,
+        startPanY: panY,
         moved: false,
         startTs: performance.now()
       };
@@ -781,23 +823,32 @@
     }
   }, { passive: false });
 
-  canvas.addEventListener('touchmove', (e) => {
+  stageWrap.addEventListener('touchmove', (e) => {
     e.preventDefault();
     if (!tState) return;
     const touches = e.touches;
 
-    if (tState.mode === 'two' && touches.length >= 2) {
-      const cy = (touches[0].clientY + touches[1].clientY) / 2;
-      const dy = cy - tState.lastY;
-      if (Math.abs(cy - tState.startY) > 10) tState.moved = true;
-      if (Math.abs(dy) >= 12) {
-        wsSend({ cmd: 'wheel', delta: dy > 0 ? 120 : -120 });
-        tState.lastY = cy;
-      }
+    if (tState.mode === 'pinch' && touches.length >= 2) {
+      const dist = Math.max(10, touchDist(touches[0], touches[1]));
+      const mid = touchMid(touches[0], touches[1]);
+      const ratio = dist / tState.startDist;
+      const moveD = Math.hypot(mid.x - tState.startMidX, mid.y - tState.startMidY);
+      if (Math.abs(ratio - 1) > 0.04 || moveD > 6) tState.moved = true;
+
+      const nextZoom = Math.max(1, Math.min(5, tState.startZoom * ratio));
+      const wrapRect = stageWrap.getBoundingClientRect();
+      const cx = wrapRect.left + wrapRect.width / 2;
+      const cy = wrapRect.top + wrapRect.height / 2;
+      const scaleFactor = nextZoom / tState.startZoom;
+
+      panX = (mid.x - cx) - ((tState.startMidX - cx) - tState.startPanX) * scaleFactor;
+      panY = (mid.y - cy) - ((tState.startMidY - cy) - tState.startPanY) * scaleFactor;
+      zoomScale = nextZoom;
+      applyTransform();
       return;
     }
 
-    if (touches.length === 1) {
+    if (touches.length === 1 && tState.mode !== 'pinch') {
       const t = touches[0];
       const dxTotal = t.clientX - tState.startX;
       const dyTotal = t.clientY - tState.startY;
@@ -833,13 +884,13 @@
     }
   }, { passive: false });
 
-  canvas.addEventListener('touchend', (e) => {
+  stageWrap.addEventListener('touchend', (e) => {
     e.preventDefault();
     if (!tState) return;
     if (tState.longTimer) { clearTimeout(tState.longTimer); tState.longTimer = null; }
 
-    if (tState.mode === 'two') {
-      if (!tState.moved && performance.now() - tState.startTs < 350) {
+    if (tState.mode === 'pinch') {
+      if (!tState.moved && performance.now() - tState.startTs < 320) {
         wsSend({ cmd: 'click', btn: 'right' });
         showToast('右クリック');
       }
@@ -920,14 +971,24 @@
     wsSend({ cmd: 'click', btn: 'right' });
     showToast('右クリック送信');
   });
+  $('scrollUpBtn').addEventListener('click', () => wsSend({ cmd: 'wheel', delta: 240 }));
+  $('scrollDnBtn').addEventListener('click', () => wsSend({ cmd: 'wheel', delta: -240 }));
   $('zoomBtn').addEventListener('click', () => {
-    zoomed = !zoomed;
-    canvas.classList.toggle('zoomed', zoomed);
-    $('stageWrap').style.overflow = zoomed ? 'auto' : 'hidden';
-    $('zoomBtn').textContent = zoomed ? '🔍 原寸表示' : '🔍 フィット';
+    if (zoomScale > 1.05) {
+      zoomScale = 1; panX = 0; panY = 0;
+      showToast('拡大リセット (100%)');
+    } else {
+      zoomScale = 2.0; panX = 0; panY = 0;
+      showToast('200%拡大（2本指で自由に変更・移動できます）');
+    }
+    applyTransform();
   });
-  $('dockToggleBtn').addEventListener('click', () => {
+  function updateDockChevron() {
+    $('dockCollapseBtn').textContent = $('dock').classList.contains('collapsed') ? '▲' : '▼';
+  }
+  $('dockCollapseBtn').addEventListener('click', () => {
     $('dock').classList.toggle('collapsed');
+    updateDockChevron();
   });
   $('logoutBtn').addEventListener('click', async () => {
     const t = authToken;
@@ -941,10 +1002,18 @@
   });
 
   // Dock tabs
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
+  document.querySelectorAll('.tab-btn[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      const wasActive = btn.classList.contains('active');
+      const isCollapsed = $('dock').classList.contains('collapsed');
+      if (wasActive && !isCollapsed) {
+        $('dock').classList.add('collapsed');
+        updateDockChevron();
+        return;
+      }
       $('dock').classList.remove('collapsed');
-      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+      updateDockChevron();
+      document.querySelectorAll('.tab-btn[data-tab]').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       const tab = btn.dataset.tab;
       ['remote', 'keys', 'settings'].forEach((name) => {
@@ -993,22 +1062,39 @@
     });
   });
 
-  // Settings controls
+  // Settings & Monitor controls
   $('qualityPreset').addEventListener('change', applyQualityPreset);
-  $('monitorSelect').addEventListener('change', applyQualityPreset);
+  function onMonitorChange(val) {
+    $('monitorSelect').value = val;
+    $('topMonitorSelect').value = val;
+    zoomScale = 1; panX = 0; panY = 0;
+    applyTransform();
+    applyQualityPreset();
+  }
+  $('monitorSelect').addEventListener('change', (e) => onMonitorChange(e.target.value));
+  $('topMonitorSelect').addEventListener('change', (e) => onMonitorChange(e.target.value));
   $('refreshMonBtn').addEventListener('click', () => wsSend({ cmd: 'monitors' }));
 
   function renderMonitors() {
-    const sel = $('monitorSelect');
-    const prev = sel.value;
-    sel.innerHTML = '';
-    (monitors.length ? monitors : [{ index: 0, name: '画面 1 (メイン)' }]).forEach((m) => {
-      const opt = document.createElement('option');
-      opt.value = String(m.index);
-      opt.textContent = m.name;
-      sel.appendChild(opt);
+    const list = monitors.length ? monitors : [{ index: 0, name: '画面 1 (メイン)' }];
+    const prev = $('monitorSelect').value;
+    [$('monitorSelect'), $('topMonitorSelect')].forEach((sel, idx) => {
+      sel.innerHTML = '';
+      list.forEach((m) => {
+        const opt = document.createElement('option');
+        opt.value = String(m.index);
+        opt.textContent = idx === 1
+          ? (m.index === -1 ? '🖥️ 全画面' : `🖥️ 画面${m.index + 1}`)
+          : m.name;
+        sel.appendChild(opt);
+      });
+      if (prev && Array.from(sel.options).some((o) => o.value === prev)) {
+        sel.value = prev;
+      } else {
+        // Default to primary monitor (0) if available
+        sel.value = list.some((m) => m.index === 0) ? '0' : String(list[0].index);
+      }
     });
-    if (prev && Array.from(sel.options).some((o) => o.value === prev)) sel.value = prev;
   }
 
   // Remote custom buttons
