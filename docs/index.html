@@ -1,0 +1,1186 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>PCリモート</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --panel2: #21262d;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #3b82f6;
+    --accent2: #2563eb;
+    --danger: #ef4444;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Meiryo", sans-serif;
+    overflow: hidden;
+  }
+  button, input, select {
+    font: inherit; color: var(--text);
+  }
+  .hidden { display: none !important; }
+
+  /* Login screen */
+  #loginView {
+    display: flex; align-items: center; justify-content: center;
+    height: 100%; padding: 20px;
+    background: radial-gradient(circle at top, #172033 0%, var(--bg) 65%);
+  }
+  .card {
+    width: 100%; max-width: 390px;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 16px; padding: 24px;
+    box-shadow: 0 20px 50px rgba(0,0,0,.45);
+  }
+  .logo { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .logo-badge {
+    width: 38px; height: 38px; border-radius: 10px;
+    background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+    display: grid; place-items: center; font-size: 20px;
+  }
+  h1 { margin: 0; font-size: 20px; font-weight: 700; }
+  .sub { margin: 0 0 18px; font-size: 13px; color: var(--muted); }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 6px; }
+  input[type=password], input[type=text], input[type=url], select {
+    width: 100%; padding: 11px 12px; border-radius: 10px;
+    background: var(--bg); border: 1px solid var(--border);
+    outline: none; font-size: 15px;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 10px 14px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--panel2); cursor: pointer; font-weight: 600; font-size: 14px;
+    user-select: none; transition: background .12s, border-color .12s, transform .06s;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent2); }
+  .btn-danger { background: rgba(239,68,68,.15); border-color: rgba(239,68,68,.45); color: #fca5a5; }
+  .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+  .btn-full { width: 100%; margin-top: 14px; padding: 12px; }
+  .err { margin-top: 12px; font-size: 13px; color: #fca5a5; min-height: 18px; white-space: pre-wrap; }
+  details { margin-top: 14px; font-size: 12px; color: var(--muted); }
+  summary { cursor: pointer; user-select: none; }
+
+  /* Main App */
+  #appView {
+    display: flex; flex-direction: column; height: 100dvh; width: 100%;
+  }
+  .topbar {
+    display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    overflow-x: auto; flex-shrink: 0;
+  }
+  .topbar::-webkit-scrollbar { display: none; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); flex-shrink: 0; }
+  .dot.ok { background: var(--ok); }
+  .dot.err { background: var(--danger); }
+  .stat { font-size: 12px; color: var(--muted); white-space: nowrap; margin-right: auto; }
+  .pill {
+    padding: 5px 9px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--panel2); font-size: 12px; white-space: nowrap; cursor: pointer;
+  }
+  .pill.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  .banner {
+    background: rgba(245,158,11,.15); border-bottom: 1px solid rgba(245,158,11,.4);
+    color: #fde68a; padding: 7px 12px; font-size: 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    flex-shrink: 0;
+  }
+
+  /* Viewport */
+  #stageWrap {
+    position: relative; flex: 1; min-height: 0;
+    background: #000; display: flex; align-items: center; justify-content: center;
+    overflow: hidden; touch-action: none;
+  }
+  #screenCanvas {
+    max-width: 100%; max-height: 100%;
+    object-fit: contain; display: block;
+    user-select: none; -webkit-user-select: none;
+    touch-action: none;
+  }
+  #screenCanvas.zoomed {
+    max-width: none; max-height: none;
+  }
+  #stageOverlay {
+    position: absolute; inset: 0; pointer-events: none;
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px; text-align: center;
+  }
+  .overlay-msg {
+    background: rgba(13,17,23,.86); border: 1px solid var(--border);
+    padding: 12px 16px; border-radius: 12px; font-size: 13px; max-width: 340px;
+  }
+  #modeToast {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    background: rgba(13,17,23,.85); border: 1px solid var(--border);
+    padding: 5px 12px; border-radius: 999px; font-size: 12px;
+    pointer-events: none; opacity: 0; transition: opacity .2s;
+  }
+  #modeToast.show { opacity: 1; }
+
+  /* Dock */
+  #dock {
+    background: var(--panel); border-top: 1px solid var(--border);
+    flex-shrink: 0; display: flex; flex-direction: column;
+    max-height: 46dvh;
+  }
+  #dock.collapsed .dock-body { display: none; }
+  .dock-tabs {
+    display: flex; align-items: center; gap: 4px; padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .tab-btn {
+    flex: 1; padding: 7px 6px; border-radius: 8px; border: 1px solid transparent;
+    background: transparent; color: var(--muted); font-size: 12px; font-weight: 600;
+    cursor: pointer;
+  }
+  .tab-btn.active { background: var(--panel2); border-color: var(--border); color: var(--text); }
+  .dock-body { padding: 10px; overflow-y: auto; }
+
+  /* Remote buttons grid */
+  .btn-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+    gap: 8px;
+  }
+  .rbtn {
+    position: relative; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 4px; padding: 10px 6px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--panel2);
+    cursor: pointer; font-size: 12px; min-height: 58px; text-align: center;
+    user-select: none;
+  }
+  .rbtn:active { background: #2c333d; transform: scale(0.97); }
+  .rbtn .ico { font-size: 18px; line-height: 1; }
+  .rbtn .del-x {
+    position: absolute; top: -6px; right: -6px; width: 20px; height: 20px;
+    border-radius: 50%; background: var(--danger); color: #fff; border: none;
+    font-size: 12px; display: none; place-items: center; cursor: pointer;
+  }
+  .editing .rbtn .del-x { display: grid; }
+  .editing .rbtn { border-color: var(--warn); }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+  /* Keyboard dock */
+  .text-row { display: flex; gap: 6px; margin-bottom: 8px; }
+  .text-row input { flex: 1; padding: 9px 10px; font-size: 14px; }
+  .key-row { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 6px; }
+  .kbtn {
+    padding: 8px 10px; min-width: 42px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--panel2);
+    font-size: 12px; font-weight: 600; cursor: pointer; text-align: center;
+    user-select: none;
+  }
+  .kbtn:active { background: #303844; }
+  .kbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  /* Modal */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,.65);
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px; z-index: 100;
+  }
+  .modal {
+    width: 100%; max-width: 400px; max-height: 90dvh; overflow-y: auto;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 14px; padding: 18px;
+  }
+  .modal h2 { margin: 0 0 12px; font-size: 16px; }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="loginView">
+  <div class="card">
+    <div class="logo">
+      <div class="logo-badge">🖥️</div>
+      <div>
+        <h1>PCリモート</h1>
+      </div>
+    </div>
+    <p class="sub">パスワードを入力して自宅PCに接続します</p>
+
+    <form id="loginForm">
+      <label for="pwInput">パスワード</label>
+      <input id="pwInput" type="password" autocomplete="current-password" placeholder="パスワードを入力" required>
+      <button id="loginBtn" class="btn btn-primary btn-full" type="submit">接続する</button>
+    </form>
+    <div id="loginErr" class="err"></div>
+
+    <details>
+      <summary>詳細設定（手動URL・ローカル接続）</summary>
+      <label for="manualUrl">接続先URL（空欄ならGitHubから自動取得）</label>
+      <input id="manualUrl" type="url" placeholder="https://xxxx.trycloudflare.com">
+      <label for="repoInput">GitHubリポジトリ (owner/repo)</label>
+      <input id="repoInput" type="text" value="kou6630/pc-remote">
+    </details>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div id="appView" class="hidden">
+  <div class="topbar">
+    <span id="connDot" class="dot"></span>
+    <span id="statText" class="stat">接続中...</span>
+    <button id="modeBtn" class="pill active" title="タッチ操作切替">👆 直接タッチ</button>
+    <button id="rclickBtn" class="pill" title="右クリック送信">右クリック</button>
+    <button id="zoomBtn" class="pill" title="拡大切替">🔍 フィット</button>
+    <button id="dockToggleBtn" class="pill">🎛️ ドック</button>
+    <button id="logoutBtn" class="pill">切断</button>
+  </div>
+
+  <div id="pwBanner" class="banner hidden">
+    <span>初回用の仮パスワードでログイン中です。お好みのパスワードに変更してください。</span>
+    <button id="openPwBannerBtn" class="btn btn-sm btn-primary">変更する</button>
+  </div>
+
+  <div id="stageWrap">
+    <canvas id="screenCanvas"></canvas>
+    <div id="stageOverlay" class="hidden"><div id="overlayMsg" class="overlay-msg"></div></div>
+    <div id="modeToast"></div>
+  </div>
+
+  <div id="dock">
+    <div class="dock-tabs">
+      <button class="tab-btn active" data-tab="remote">🎛️ リモコン</button>
+      <button class="tab-btn" data-tab="keys">⌨️ キーボード</button>
+      <button class="tab-btn" data-tab="settings">⚙️ 設定</button>
+    </div>
+
+    <div class="dock-body">
+      <!-- Remote buttons tab -->
+      <div id="tab-remote">
+        <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
+          <span style="font-size:12px;color:var(--muted)">ワンタップ操作（自由に追加できます）</span>
+          <div class="row">
+            <button id="addBtnOpen" class="btn btn-sm btn-primary">＋ ボタン追加</button>
+            <button id="editBtnsToggle" class="btn btn-sm">編集</button>
+          </div>
+        </div>
+        <div id="remoteGrid" class="btn-grid"></div>
+      </div>
+
+      <!-- Keyboard tab -->
+      <div id="tab-keys" class="hidden">
+        <div class="text-row">
+          <input id="textSendInput" type="text" placeholder="日本語・英語を入力して送信...">
+          <button id="sendPasteBtn" class="btn btn-sm btn-primary" title="クリップボード経由で貼り付け">貼付送信</button>
+          <button id="sendDirectBtn" class="btn btn-sm" title="1文字ずつ直接入力">直接</button>
+        </div>
+        <div class="key-row" id="modRow">
+          <button class="kbtn" data-mod="ctrl">Ctrl</button>
+          <button class="kbtn" data-mod="alt">Alt</button>
+          <button class="kbtn" data-mod="shift">Shift</button>
+          <button class="kbtn" data-mod="win">Win</button>
+          <button class="kbtn" data-vk="27">Esc</button>
+          <button class="kbtn" data-vk="9">Tab</button>
+          <button class="kbtn" data-vk="8">BS</button>
+          <button class="kbtn" data-vk="46">Del</button>
+          <button class="kbtn" data-vk="13">Enter</button>
+        </div>
+        <div class="key-row">
+          <button class="kbtn" data-vk="37">←</button>
+          <button class="kbtn" data-vk="38">↑</button>
+          <button class="kbtn" data-vk="40">↓</button>
+          <button class="kbtn" data-vk="39">→</button>
+          <button class="kbtn" data-vk="36">Home</button>
+          <button class="kbtn" data-vk="35">End</button>
+          <button class="kbtn" data-vk="33">PgUp</button>
+          <button class="kbtn" data-vk="34">PgDn</button>
+          <button class="kbtn" data-vk="32">Space</button>
+        </div>
+        <div class="key-row">
+          <button class="kbtn" data-vk="112">F1</button>
+          <button class="kbtn" data-vk="113">F2</button>
+          <button class="kbtn" data-vk="114">F3</button>
+          <button class="kbtn" data-vk="115">F4</button>
+          <button class="kbtn" data-vk="116">F5</button>
+          <button class="kbtn" data-vk="117">F6</button>
+          <button class="kbtn" data-vk="118">F7</button>
+          <button class="kbtn" data-vk="119">F8</button>
+          <button class="kbtn" data-vk="120">F9</button>
+          <button class="kbtn" data-vk="121">F10</button>
+          <button class="kbtn" data-vk="122">F11</button>
+          <button class="kbtn" data-vk="123">F12</button>
+        </div>
+      </div>
+
+      <!-- Settings tab -->
+      <div id="tab-settings" class="hidden">
+        <div class="row" style="gap:10px; align-items:flex-end;">
+          <div style="flex:1;min-width:130px;">
+            <label style="margin-top:0">画質 / 軽さ</label>
+            <select id="qualityPreset">
+              <option value="low">軽量 (8fps / 省通信)</option>
+              <option value="mid" selected>標準 (12fps / バランス)</option>
+              <option value="high">高画質 (18fps / くっきり)</option>
+            </select>
+          </div>
+          <div style="flex:1;min-width:130px;">
+            <label style="margin-top:0">モニター切替</label>
+            <select id="monitorSelect"></select>
+          </div>
+          <div style="flex:1;min-width:120px;">
+            <label style="margin-top:0">トラックパッド感度</label>
+            <select id="sensSelect">
+              <option value="1.2">低め</option>
+              <option value="2.0" selected>標準</option>
+              <option value="3.2">速め</option>
+            </select>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px;">
+          <button id="openPwModalBtn" class="btn btn-sm">🔑 パスワードを変更</button>
+          <button id="refreshMonBtn" class="btn btn-sm">🔄 画面一覧を更新</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Add/Edit Button Modal -->
+<div id="btnModalBg" class="modal-bg hidden">
+  <div class="modal">
+    <h2 id="btnModalTitle">カスタムボタンを追加</h2>
+    <label>表示名</label>
+    <input id="bLabel" type="text" placeholder="例: Chromeを開く">
+    <label>アイコン（絵文字1文字）</label>
+    <input id="bIcon" type="text" value="⚡" maxlength="4">
+    <label>動作タイプ</label>
+    <select id="bType">
+      <option value="command">アプリ起動 / コマンド実行</option>
+      <option value="url">URLをブラウザで開く</option>
+      <option value="hotkey">ショートカットキー</option>
+      <option value="text">定型文を貼り付け</option>
+      <option value="lock">画面ロック</option>
+    </select>
+    <div id="bFieldCommand">
+      <label>コマンド / 実行パス</label>
+      <input id="bCommand" type="text" placeholder='例: start chrome または notepad.exe'>
+    </div>
+    <div id="bFieldUrl" class="hidden">
+      <label>URL</label>
+      <input id="bUrl" type="url" placeholder="https://...">
+    </div>
+    <div id="bFieldHotkey" class="hidden">
+      <label>修飾キー（複数選択可）</label>
+      <div class="row" id="bModChecks">
+        <label style="margin:0"><input type="checkbox" value="ctrl"> Ctrl</label>
+        <label style="margin:0"><input type="checkbox" value="alt"> Alt</label>
+        <label style="margin:0"><input type="checkbox" value="shift"> Shift</label>
+        <label style="margin:0"><input type="checkbox" value="win"> Win</label>
+      </div>
+      <label>キー (例: C, V, D, Tab, Enter, F5, Space)</label>
+      <input id="bKeyName" type="text" placeholder="例: C">
+    </div>
+    <div id="bFieldText" class="hidden">
+      <label>貼り付けるテキスト</label>
+      <input id="bText" type="text" placeholder="よく使う文章...">
+    </div>
+    <div class="modal-actions">
+      <button id="btnModalCancel" class="btn">キャンセル</button>
+      <button id="btnModalSave" class="btn btn-primary">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Change Password Modal -->
+<div id="pwModalBg" class="modal-bg hidden">
+  <div class="modal">
+    <h2>パスワードを変更</h2>
+    <p style="font-size:12px;color:var(--muted);margin:0 0 8px;">変更すると自宅PC側のパスワードとGitHub上の暗号化接続先が自動更新されます。</p>
+    <label>現在のパスワード</label>
+    <input id="curPw" type="password">
+    <label>新しいパスワード（6文字以上）</label>
+    <input id="newPw1" type="password">
+    <label>新しいパスワード（確認）</label>
+    <input id="newPw2" type="password">
+    <div id="pwModalErr" class="err"></div>
+    <div class="modal-actions">
+      <button id="pwModalCancel" class="btn">キャンセル</button>
+      <button id="pwModalSave" class="btn btn-primary">変更する</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  // State
+  let apiBase = '';
+  let authToken = '';
+  let ws = null;
+  let buttons = [];
+  let monitors = [];
+  let editMode = false;
+  let editingBtnIdx = -1;
+  let touchMode = 'direct'; // 'direct' | 'trackpad'
+  let zoomed = false;
+  let activeMods = new Set();
+  let frameCount = 0;
+  let lastFpsTs = performance.now();
+  let rendering = false;
+  let pendingFrame = null;
+  let hostName = '';
+
+  const canvas = $('screenCanvas');
+  const ctx = canvas.getContext('2d');
+
+  // Auto-detect repo from GitHub Pages URL
+  (function initRepoDefault() {
+    const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
+    if (m) {
+      const seg = location.pathname.split('/').filter(Boolean)[0] || 'pc-remote';
+      $('repoInput').value = `${m[1]}/${seg}`;
+    }
+    if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
+      $('manualUrl').value = location.origin;
+    }
+  })();
+
+  function showToast(text) {
+    const el = $('modeToast');
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove('show'), 1500);
+  }
+
+  function b64ToBytes(b64) {
+    const bin = atob(b64.replace(/\s+/g, ''));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function fetchEncryptedEndpoint(repo) {
+    // 1. GitHub REST API (instant update after push, CORS-enabled, no auth needed for public repo)
+    try {
+      const r = await fetch(`https://api.github.com/repos/${repo}/contents/docs/endpoint.json?t=${Date.now()}`);
+      if (r.ok) {
+        const data = await r.json();
+        if (data && data.content) {
+          const decoded = new TextDecoder().decode(b64ToBytes(data.content));
+          return JSON.parse(decoded);
+        }
+      }
+    } catch {}
+    // 2. Fallback to relative endpoint.json on GitHub Pages
+    const r2 = await fetch(`./endpoint.json?t=${Date.now()}`);
+    if (!r2.ok) throw new Error('接続先情報(endpoint.json)が見つかりません。PC側サーバーが起動しているか確認してください。');
+    return await r2.json();
+  }
+
+  async function decryptEndpoint(enc, password) {
+    if (!window.crypto || !window.crypto.subtle) {
+      throw new Error('このブラウザ環境では暗号化接続(Web Crypto)が利用できません。HTTPSで開いてください。');
+    }
+    const encBytes = new TextEncoder().encode(password);
+    const keyMat = await crypto.subtle.importKey('raw', encBytes, 'PBKDF2', false, ['deriveKey']);
+    const aesKey = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: b64ToBytes(enc.salt), iterations: enc.iter || 310000, hash: 'SHA-256' },
+      keyMat,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt']
+    );
+    const plainBuf = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: b64ToBytes(enc.iv) },
+      aesKey,
+      b64ToBytes(enc.ct)
+    );
+    const obj = JSON.parse(new TextDecoder().decode(plainBuf));
+    if (!obj || !obj.url) throw new Error('Invalid endpoint payload');
+    return obj.url.replace(/\/+$/, '');
+  }
+
+  // Login flow
+  $('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pw = $('pwInput').value;
+    const manual = $('manualUrl').value.trim().replace(/\/+$/, '');
+    const repo = $('repoInput').value.trim() || 'kou6630/pc-remote';
+    const errEl = $('loginErr');
+    const btn = $('loginBtn');
+
+    errEl.textContent = '';
+    btn.disabled = true;
+    btn.textContent = '接続先を確認中...';
+
+    try {
+      let targetUrl = manual;
+      if (!targetUrl) {
+        const enc = await fetchEncryptedEndpoint(repo);
+        btn.textContent = '復号・認証中...';
+        try {
+          targetUrl = await decryptEndpoint(enc, pw);
+        } catch {
+          throw new Error('パスワードが違います。');
+        }
+      }
+
+      btn.textContent = 'PCへログイン中...';
+      const resp = await fetch(`${targetUrl}/api/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pw })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) {
+        throw new Error(data.error || `接続エラー (${resp.status})`);
+      }
+
+      apiBase = targetUrl;
+      authToken = data.token;
+      hostName = data.host || 'PC';
+      buttons = data.buttons || [];
+      monitors = data.monitors || [];
+
+      $('loginView').classList.add('hidden');
+      $('appView').classList.remove('hidden');
+      $('pwBanner').classList.toggle('hidden', !data.mustChangePassword);
+      $('pwInput').value = '';
+
+      renderButtons();
+      renderMonitors();
+      if (data.status && data.status.locked) showOverlay(data.status.message);
+      else hideOverlay();
+
+      connectWs();
+    } catch (err) {
+      const msg = err.message === 'Failed to fetch'
+        ? '自宅PCに接続できませんでした。PC側サーバーが起動しているか、スリープしていないか確認してください。'
+        : err.message;
+      errEl.textContent = msg;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '接続する';
+    }
+  });
+
+  function showOverlay(msg) {
+    $('overlayMsg').textContent = msg;
+    $('stageOverlay').classList.remove('hidden');
+  }
+  function hideOverlay() {
+    $('stageOverlay').classList.add('hidden');
+  }
+
+  function wsSend(obj) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(obj));
+    }
+  }
+
+  function applyQualityPreset() {
+    const p = $('qualityPreset').value;
+    const map = {
+      low: { fps: 8, quality: 40, scale: 0.5 },
+      mid: { fps: 12, quality: 55, scale: 0.7 },
+      high: { fps: 18, quality: 72, scale: 0.9 }
+    };
+    const cfg = map[p] || map.mid;
+    cfg.monitor = Number($('monitorSelect').value || 0);
+    wsSend({ cmd: 'config', ...cfg });
+  }
+
+  function connectWs() {
+    if (ws) { try { ws.close(); } catch {} }
+    const wsUrl = apiBase.replace(/^http/i, 'ws') + '/ws?token=' + encodeURIComponent(authToken);
+    $('connDot').className = 'dot';
+    $('statText').textContent = `${hostName} へ接続中...`;
+
+    ws = new WebSocket(wsUrl);
+    ws.binaryType = 'arraybuffer';
+
+    ws.onopen = () => {
+      $('connDot').className = 'dot ok';
+      $('statText').textContent = `${hostName} 接続中`;
+      applyQualityPreset();
+    };
+
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === 'string') {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'monitors') {
+            monitors = msg.monitors || [];
+            renderMonitors();
+          } else if (msg.type === 'status') {
+            if (msg.locked) showOverlay(msg.message || '画面を取得できません');
+            else hideOverlay();
+          }
+        } catch {}
+        return;
+      }
+      pendingFrame = ev.data;
+      if (!rendering) processNextFrame();
+    };
+
+    ws.onclose = () => {
+      $('connDot').className = 'dot err';
+      $('statText').textContent = '切断されました';
+      if (authToken) {
+        showOverlay('接続が切れました。再接続中...');
+        setTimeout(() => { if (authToken) connectWs(); }, 2500);
+      }
+    };
+  }
+
+  async function processNextFrame() {
+    if (!pendingFrame) { rendering = false; return; }
+    rendering = true;
+    const buf = pendingFrame;
+    pendingFrame = null;
+
+    try {
+      const view = new DataView(buf);
+      const w = view.getUint16(0, false);
+      const h = view.getUint16(2, false);
+      const blob = new Blob([buf.slice(4)], { type: 'image/jpeg' });
+      if (typeof createImageBitmap === 'function') {
+        const bmp = await createImageBitmap(blob);
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        ctx.drawImage(bmp, 0, 0, w, h);
+        bmp.close();
+      } else {
+        await new Promise((resolve) => {
+          const url = URL.createObjectURL(blob);
+          const img = new Image();
+          img.onload = () => {
+            if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+            ctx.drawImage(img, 0, 0, w, h);
+            URL.revokeObjectURL(url);
+            resolve();
+          };
+          img.onerror = () => { URL.revokeObjectURL(url); resolve(); };
+          img.src = url;
+        });
+      }
+
+      frameCount++;
+      const now = performance.now();
+      if (now - lastFpsTs >= 1000) {
+        const fps = Math.round(frameCount * 1000 / (now - lastFpsTs));
+        $('statText').textContent = `${hostName} • ${fps}fps`;
+        frameCount = 0;
+        lastFpsTs = now;
+      }
+    } catch {}
+
+    if (pendingFrame) requestAnimationFrame(processNextFrame);
+    else rendering = false;
+  }
+
+  // Coordinate helper
+  function getNormPos(clientX, clientY) {
+    const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return { x: 0.5, y: 0.5 };
+    return {
+      x: Math.max(0, Math.min(1, (clientX - r.left) / r.width)),
+      y: Math.max(0, Math.min(1, (clientY - r.top) / r.height))
+    };
+  }
+
+  // Desktop mouse events
+  let lastMoveMs = 0;
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('mousemove', (e) => {
+    if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
+    const now = performance.now();
+    if (now - lastMoveMs < 35) return;
+    lastMoveMs = now;
+    const p = getNormPos(e.clientX, e.clientY);
+    wsSend({ cmd: 'move', x: p.x, y: p.y });
+  });
+  canvas.addEventListener('mousedown', (e) => {
+    if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
+    e.preventDefault();
+    const p = getNormPos(e.clientX, e.clientY);
+    const btn = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
+    wsSend({ cmd: 'down', btn, x: p.x, y: p.y });
+  });
+  canvas.addEventListener('mouseup', (e) => {
+    if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
+    const p = getNormPos(e.clientX, e.clientY);
+    const btn = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
+    wsSend({ cmd: 'up', btn, x: p.x, y: p.y });
+  });
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const delta = e.deltaY > 0 ? -120 : 120;
+    wsSend({ cmd: 'wheel', delta });
+  }, { passive: false });
+
+  // Mobile Touch events (Direct mode & Trackpad mode)
+  let tState = null;
+  let lastTapTs = 0;
+
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const touches = e.touches;
+    if (touches.length === 2) {
+      if (tState && tState.longTimer) clearTimeout(tState.longTimer);
+      tState = {
+        mode: 'two',
+        startY: (touches[0].clientY + touches[1].clientY) / 2,
+        lastY: (touches[0].clientY + touches[1].clientY) / 2,
+        moved: false,
+        startTs: performance.now()
+      };
+      return;
+    }
+    if (touches.length === 1) {
+      const t = touches[0];
+      const now = performance.now();
+      const isDouble = (now - lastTapTs) < 320;
+      tState = {
+        mode: touchMode,
+        startX: t.clientX, startY: t.clientY,
+        lastX: t.clientX, lastY: t.clientY,
+        moved: false,
+        dragging: false,
+        longFired: false,
+        isDouble,
+        startTs: now,
+        longTimer: null
+      };
+
+      if (touchMode === 'direct') {
+        tState.longTimer = setTimeout(() => {
+          if (tState && !tState.moved) {
+            tState.longFired = true;
+            const p = getNormPos(tState.startX, tState.startY);
+            wsSend({ cmd: 'click', btn: 'right', x: p.x, y: p.y });
+            showToast('右クリック');
+          }
+        }, 480);
+      } else if (touchMode === 'trackpad' && isDouble) {
+        tState.dragging = true;
+        wsSend({ cmd: 'down', btn: 'left' });
+      }
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (!tState) return;
+    const touches = e.touches;
+
+    if (tState.mode === 'two' && touches.length >= 2) {
+      const cy = (touches[0].clientY + touches[1].clientY) / 2;
+      const dy = cy - tState.lastY;
+      if (Math.abs(cy - tState.startY) > 10) tState.moved = true;
+      if (Math.abs(dy) >= 12) {
+        wsSend({ cmd: 'wheel', delta: dy > 0 ? 120 : -120 });
+        tState.lastY = cy;
+      }
+      return;
+    }
+
+    if (touches.length === 1) {
+      const t = touches[0];
+      const dxTotal = t.clientX - tState.startX;
+      const dyTotal = t.clientY - tState.startY;
+      if (Math.hypot(dxTotal, dyTotal) > 8) {
+        tState.moved = true;
+        if (tState.longTimer) { clearTimeout(tState.longTimer); tState.longTimer = null; }
+      }
+
+      if (tState.mode === 'direct') {
+        if (tState.moved && !tState.longFired) {
+          if (!tState.dragging) {
+            tState.dragging = true;
+            const sp = getNormPos(tState.startX, tState.startY);
+            wsSend({ cmd: 'down', btn: 'left', x: sp.x, y: sp.y });
+          }
+          const now = performance.now();
+          if (now - lastMoveMs >= 30) {
+            lastMoveMs = now;
+            const p = getNormPos(t.clientX, t.clientY);
+            wsSend({ cmd: 'move', x: p.x, y: p.y });
+          }
+        }
+      } else if (tState.mode === 'trackpad') {
+        const sens = Number($('sensSelect').value || 2.0);
+        const dx = Math.round((t.clientX - tState.lastX) * sens);
+        const dy = Math.round((t.clientY - tState.lastY) * sens);
+        if (dx !== 0 || dy !== 0) {
+          wsSend({ cmd: 'rmove', dx, dy });
+          tState.lastX = t.clientX;
+          tState.lastY = t.clientY;
+        }
+      }
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', (e) => {
+    e.preventDefault();
+    if (!tState) return;
+    if (tState.longTimer) { clearTimeout(tState.longTimer); tState.longTimer = null; }
+
+    if (tState.mode === 'two') {
+      if (!tState.moved && performance.now() - tState.startTs < 350) {
+        wsSend({ cmd: 'click', btn: 'right' });
+        showToast('右クリック');
+      }
+      if (e.touches.length === 0) tState = null;
+      return;
+    }
+
+    if (tState.mode === 'direct') {
+      if (tState.dragging) {
+        const p = getNormPos(tState.lastX, tState.lastY);
+        wsSend({ cmd: 'up', btn: 'left', x: p.x, y: p.y });
+      } else if (!tState.longFired && !tState.moved) {
+        const p = getNormPos(tState.startX, tState.startY);
+        const now = performance.now();
+        if (now - lastTapTs < 300) {
+          wsSend({ cmd: 'dblclick', x: p.x, y: p.y });
+          lastTapTs = 0;
+        } else {
+          wsSend({ cmd: 'click', btn: 'left', x: p.x, y: p.y });
+          lastTapTs = now;
+        }
+      }
+    } else if (tState.mode === 'trackpad') {
+      if (tState.dragging) {
+        wsSend({ cmd: 'up', btn: 'left' });
+      } else if (!tState.moved) {
+        wsSend({ cmd: 'click', btn: 'left' });
+        lastTapTs = performance.now();
+      }
+    }
+    tState = null;
+  }, { passive: false });
+
+  // Physical keyboard support (when using PC browser)
+  const KEY_TO_VK = {
+    Backspace: 8, Tab: 9, Enter: 13, Escape: 27, Space: 32, ' ': 32,
+    PageUp: 33, PageDown: 34, End: 35, Home: 36,
+    ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40,
+    Insert: 45, Delete: 46
+  };
+  for (let i = 1; i <= 12; i++) KEY_TO_VK['F' + i] = 111 + i;
+
+  window.addEventListener('keydown', (e) => {
+    if ($('appView').classList.contains('hidden')) return;
+    if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+    if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
+
+    const mods = [];
+    if (e.ctrlKey) mods.push('ctrl');
+    if (e.altKey) mods.push('alt');
+    if (e.shiftKey) mods.push('shift');
+    if (e.metaKey) mods.push('win');
+
+    let vk = KEY_TO_VK[e.key] || 0;
+    if (!vk && e.key.length === 1) {
+      const code = e.key.toUpperCase().charCodeAt(0);
+      if ((code >= 65 && code <= 90) || (code >= 48 && code <= 57)) {
+        vk = code;
+      } else if (mods.length === 0) {
+        e.preventDefault();
+        wsSend({ cmd: 'text', text: e.key });
+        return;
+      }
+    }
+    if (vk) {
+      e.preventDefault();
+      wsSend({ cmd: 'key', vk, action: 'tap', mods });
+    }
+  });
+
+  // Topbar actions
+  $('modeBtn').addEventListener('click', () => {
+    touchMode = touchMode === 'direct' ? 'trackpad' : 'direct';
+    $('modeBtn').textContent = touchMode === 'direct' ? '👆 直接タッチ' : '🖱️ トラックパッド';
+    showToast(touchMode === 'direct' ? '直接タッチモード（タップでクリック）' : 'トラックパッドモード（スワイプでカーソル移動）');
+  });
+  $('rclickBtn').addEventListener('click', () => {
+    wsSend({ cmd: 'click', btn: 'right' });
+    showToast('右クリック送信');
+  });
+  $('zoomBtn').addEventListener('click', () => {
+    zoomed = !zoomed;
+    canvas.classList.toggle('zoomed', zoomed);
+    $('stageWrap').style.overflow = zoomed ? 'auto' : 'hidden';
+    $('zoomBtn').textContent = zoomed ? '🔍 原寸表示' : '🔍 フィット';
+  });
+  $('dockToggleBtn').addEventListener('click', () => {
+    $('dock').classList.toggle('collapsed');
+  });
+  $('logoutBtn').addEventListener('click', async () => {
+    const t = authToken;
+    authToken = '';
+    if (ws) { try { ws.close(); } catch {} ws = null; }
+    if (t && apiBase) {
+      fetch(`${apiBase}/api/logout`, { method: 'POST', headers: { Authorization: `Bearer ${t}` } }).catch(() => {});
+    }
+    $('appView').classList.add('hidden');
+    $('loginView').classList.remove('hidden');
+  });
+
+  // Dock tabs
+  document.querySelectorAll('.tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      $('dock').classList.remove('collapsed');
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      const tab = btn.dataset.tab;
+      ['remote', 'keys', 'settings'].forEach((name) => {
+        $('tab-' + name).classList.toggle('hidden', name !== tab);
+      });
+    });
+  });
+
+  // Keyboard dock actions
+  $('sendPasteBtn').addEventListener('click', () => {
+    const t = $('textSendInput').value;
+    if (!t) return;
+    wsSend({ cmd: 'paste_text', text: t });
+    $('textSendInput').value = '';
+    showToast('貼り付け送信しました');
+  });
+  $('sendDirectBtn').addEventListener('click', () => {
+    const t = $('textSendInput').value;
+    if (!t) return;
+    wsSend({ cmd: 'text', text: t });
+    $('textSendInput').value = '';
+    showToast('直接入力しました');
+  });
+  $('textSendInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      $('sendPasteBtn').click();
+    }
+  });
+
+  document.querySelectorAll('#tab-keys .kbtn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mod = btn.dataset.mod;
+      if (mod) {
+        if (activeMods.has(mod)) activeMods.delete(mod);
+        else activeMods.add(mod);
+        btn.classList.toggle('on', activeMods.has(mod));
+        return;
+      }
+      const vk = Number(btn.dataset.vk || 0);
+      wsSend({ cmd: 'key', vk, action: 'tap', mods: Array.from(activeMods) });
+      if (activeMods.size > 0) {
+        activeMods.clear();
+        document.querySelectorAll('#modRow .kbtn[data-mod]').forEach((b) => b.classList.remove('on'));
+      }
+    });
+  });
+
+  // Settings controls
+  $('qualityPreset').addEventListener('change', applyQualityPreset);
+  $('monitorSelect').addEventListener('change', applyQualityPreset);
+  $('refreshMonBtn').addEventListener('click', () => wsSend({ cmd: 'monitors' }));
+
+  function renderMonitors() {
+    const sel = $('monitorSelect');
+    const prev = sel.value;
+    sel.innerHTML = '';
+    (monitors.length ? monitors : [{ index: 0, name: '画面 1 (メイン)' }]).forEach((m) => {
+      const opt = document.createElement('option');
+      opt.value = String(m.index);
+      opt.textContent = m.name;
+      sel.appendChild(opt);
+    });
+    if (prev && Array.from(sel.options).some((o) => o.value === prev)) sel.value = prev;
+  }
+
+  // Remote custom buttons
+  function renderButtons() {
+    const grid = $('remoteGrid');
+    grid.classList.toggle('editing', editMode);
+    grid.innerHTML = '';
+    buttons.forEach((b, idx) => {
+      const el = document.createElement('button');
+      el.className = 'rbtn';
+      el.type = 'button';
+      el.innerHTML = `<span class="ico">${escapeHtml(b.icon || '⚡')}</span><span>${escapeHtml(b.label)}</span><span class="del-x" title="削除">×</span>`;
+      el.addEventListener('click', (e) => {
+        if (e.target.classList.contains('del-x')) {
+          e.stopPropagation();
+          buttons.splice(idx, 1);
+          saveButtonsToServer();
+          return;
+        }
+        if (editMode) {
+          openBtnModal(idx);
+        } else {
+          wsSend({ cmd: 'action', action: b });
+          showToast(`${b.label} を実行`);
+        }
+      });
+      grid.appendChild(el);
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  async function saveButtonsToServer() {
+    renderButtons();
+    try {
+      const r = await fetch(`${apiBase}/api/buttons`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ buttons })
+      });
+      const d = await r.json();
+      if (d.ok && d.buttons) { buttons = d.buttons; renderButtons(); }
+    } catch {}
+  }
+
+  $('editBtnsToggle').addEventListener('click', () => {
+    editMode = !editMode;
+    $('editBtnsToggle').textContent = editMode ? '完了' : '編集';
+    $('editBtnsToggle').classList.toggle('btn-primary', editMode);
+    renderButtons();
+  });
+
+  function updateBtnModalFields() {
+    const t = $('bType').value;
+    $('bFieldCommand').classList.toggle('hidden', t !== 'command');
+    $('bFieldUrl').classList.toggle('hidden', t !== 'url');
+    $('bFieldHotkey').classList.toggle('hidden', t !== 'hotkey');
+    $('bFieldText').classList.toggle('hidden', t !== 'text');
+  }
+  $('bType').addEventListener('change', updateBtnModalFields);
+
+  function nameToVk(name) {
+    const s = (name || '').trim();
+    if (!s) return 0;
+    const up = s.toUpperCase();
+    const special = {
+      ENTER: 13, RETURN: 13, TAB: 9, ESC: 27, ESCAPE: 27, SPACE: 32,
+      BS: 8, BACKSPACE: 8, DEL: 46, DELETE: 46,
+      LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40,
+      HOME: 36, END: 35, PGUP: 33, PGDN: 34,
+      VOLUP: 0xAF, VOLDOWN: 0xAE, MUTE: 0xAD, PLAYPAUSE: 0xB3
+    };
+    if (special[up]) return special[up];
+    if (/^F([1-9]|1[0-2])$/.test(up)) return 111 + Number(up.slice(1));
+    if (up.length === 1) return up.charCodeAt(0);
+    return Number(s) || 0;
+  }
+
+  function vkToName(vk) {
+    const rev = { 13: 'Enter', 9: 'Tab', 27: 'Esc', 32: 'Space', 8: 'BS', 46: 'Del', 37: 'Left', 38: 'Up', 39: 'Right', 40: 'Down' };
+    if (rev[vk]) return rev[vk];
+    if (vk >= 112 && vk <= 123) return 'F' + (vk - 111);
+    if ((vk >= 65 && vk <= 90) || (vk >= 48 && vk <= 57)) return String.fromCharCode(vk);
+    return vk ? String(vk) : '';
+  }
+
+  function openBtnModal(idx = -1) {
+    editingBtnIdx = idx;
+    const b = idx >= 0 ? buttons[idx] : { label: '', icon: '⚡', type: 'command', command: '', url: '', text: '', vk: 0, mods: [] };
+    $('btnModalTitle').textContent = idx >= 0 ? 'ボタンを編集' : 'カスタムボタンを追加';
+    $('bLabel').value = b.label || '';
+    $('bIcon').value = b.icon || '⚡';
+    $('bType').value = b.type || 'command';
+    $('bCommand').value = b.command || '';
+    $('bUrl').value = b.url || '';
+    $('bText').value = b.text || '';
+    $('bKeyName').value = vkToName(b.vk || 0);
+    document.querySelectorAll('#bModChecks input').forEach((cb) => {
+      cb.checked = Array.isArray(b.mods) && b.mods.includes(cb.value);
+    });
+    updateBtnModalFields();
+    $('btnModalBg').classList.remove('hidden');
+  }
+
+  $('addBtnOpen').addEventListener('click', () => openBtnModal(-1));
+  $('btnModalCancel').addEventListener('click', () => $('btnModalBg').classList.add('hidden'));
+  $('btnModalSave').addEventListener('click', () => {
+    const label = $('bLabel').value.trim();
+    if (!label) return;
+    const type = $('bType').value;
+    const mods = Array.from(document.querySelectorAll('#bModChecks input:checked')).map((c) => c.value);
+    const obj = {
+      id: editingBtnIdx >= 0 ? buttons[editingBtnIdx].id : `btn_${Date.now()}`,
+      label,
+      icon: $('bIcon').value.trim() || '⚡',
+      type,
+      command: $('bCommand').value.trim(),
+      url: $('bUrl').value.trim(),
+      text: $('bText').value,
+      vk: nameToVk($('bKeyName').value),
+      mods
+    };
+    if (editingBtnIdx >= 0) buttons[editingBtnIdx] = obj;
+    else buttons.push(obj);
+    $('btnModalBg').classList.add('hidden');
+    saveButtonsToServer();
+    showToast('ボタンを保存しました');
+  });
+
+  // Password Change Modal
+  function openPwModal() {
+    $('curPw').value = '';
+    $('newPw1').value = '';
+    $('newPw2').value = '';
+    $('pwModalErr').textContent = '';
+    $('pwModalBg').classList.remove('hidden');
+  }
+  $('openPwModalBtn').addEventListener('click', openPwModal);
+  $('openPwBannerBtn').addEventListener('click', openPwModal);
+  $('pwModalCancel').addEventListener('click', () => $('pwModalBg').classList.add('hidden'));
+  $('pwModalSave').addEventListener('click', async () => {
+    const cur = $('curPw').value;
+    const n1 = $('newPw1').value.trim();
+    const n2 = $('newPw2').value.trim();
+    const err = $('pwModalErr');
+    err.textContent = '';
+    if (n1.length < 6) { err.textContent = '新しいパスワードは6文字以上にしてください。'; return; }
+    if (n1 !== n2) { err.textContent = '確認用パスワードが一致しません。'; return; }
+    const btn = $('pwModalSave');
+    btn.disabled = true;
+    btn.textContent = '更新中...';
+    try {
+      const r = await fetch(`${apiBase}/api/change-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ currentPassword: cur, newPassword: n1 })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || '変更に失敗しました');
+      $('pwModalBg').classList.add('hidden');
+      $('pwBanner').classList.add('hidden');
+      showToast('パスワードを変更しました！');
+    } catch (e) {
+      err.textContent = e.message;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '変更する';
+    }
+  });
+})();
+</script>
+</body>
+</html>
