@@ -209,9 +209,9 @@ function startAgent() {
       agentBuf = agentBuf.subarray(5 + len);
 
       if (type === 1) {
-        // Binary JPEG frame -> send to clients without backpressure
+        // Binary image frame -> send to clients without excessive backpressure
         for (const ws of wsClients) {
-          if (!ws.closed && ws.bufferedAmount < 120000) {
+          if (!ws.closed && ws.bufferedAmount < 1048576) {
             ws.sendBinary(payload);
           }
         }

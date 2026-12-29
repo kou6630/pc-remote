@@ -19,10 +19,11 @@ namespace PcRemoteAgent
         private static Stream StdoutStream;
         private static volatile bool Running = true;
         private static volatile bool Streaming = false;
-        private static int TargetFps = 12;
-        private static long JpegQuality = 55;
-        private static double Scale = 0.7;
+        private static int TargetFps = 10;
+        private static long JpegQuality = 86;
+        private static double Scale = 1.0;
         private static int MonitorIndex = 0;
+        private static string ImageFmt = "jpeg";
 
         [DllImport("user32.dll")]
         private static extern bool SetProcessDPIAware();
@@ -252,11 +253,13 @@ namespace PcRemoteAgent
                 int fps;
                 long quality;
                 double scale;
+                string fmt;
                 lock (ConfigLock)
                 {
                     fps = TargetFps;
                     quality = JpegQuality;
                     scale = Scale;
+                    fmt = ImageFmt;
                 }
 
                 try
@@ -282,8 +285,9 @@ namespace PcRemoteAgent
                                 resized = new Bitmap(outW, outH, PixelFormat.Format24bppRgb);
                                 using (Graphics rg = Graphics.FromImage(resized))
                                 {
-                                    rg.InterpolationMode = InterpolationMode.Bilinear;
-                                    rg.CompositingQuality = CompositingQuality.HighSpeed;
+                                    rg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                                    rg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                                    rg.CompositingQuality = CompositingQuality.HighQuality;
                                     rg.DrawImage(raw, 0, 0, outW, outH);
                                 }
                                 target = resized;
@@ -296,10 +300,17 @@ namespace PcRemoteAgent
                                 ms.WriteByte((byte)((outH >> 8) & 0xFF));
                                 ms.WriteByte((byte)(outH & 0xFF));
 
-                                using (EncoderParameters ep = new EncoderParameters(1))
+                                if (fmt == "png")
                                 {
-                                    ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
-                                    target.Save(ms, jpegCodec, ep);
+                                    target.Save(ms, ImageFormat.Png);
+                                }
+                                else
+                                {
+                                    using (EncoderParameters ep = new EncoderParameters(1))
+                                    {
+                                        ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
+                                        target.Save(ms, jpegCodec, ep);
+                                    }
                                 }
                                 WritePacket(1, ms.ToArray());
                             }
@@ -562,9 +573,14 @@ namespace PcRemoteAgent
                     lock (ConfigLock)
                     {
                         if (msg.ContainsKey("fps")) TargetFps = Math.Max(1, Math.Min(30, GetInt(msg, "fps", TargetFps)));
-                        if (msg.ContainsKey("quality")) JpegQuality = Math.Max(15, Math.Min(95, GetInt(msg, "quality", (int)JpegQuality)));
+                        if (msg.ContainsKey("quality")) JpegQuality = Math.Max(15, Math.Min(100, GetInt(msg, "quality", (int)JpegQuality)));
                         if (msg.ContainsKey("scale")) Scale = Math.Max(0.25, Math.Min(1.0, GetDouble(msg, "scale", Scale)));
                         if (msg.ContainsKey("monitor")) MonitorIndex = Math.Max(-1, GetInt(msg, "monitor", MonitorIndex));
+                        if (msg.ContainsKey("format"))
+                        {
+                            string f = GetStr(msg, "format", "jpeg").ToLowerInvariant();
+                            ImageFmt = (f == "png") ? "png" : "jpeg";
+                        }
                     }
                     break;
                 case "move":

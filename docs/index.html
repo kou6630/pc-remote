@@ -242,6 +242,12 @@
     <span id="connDot" class="dot"></span>
     <span id="statText" class="stat">接続中...</span>
     <select id="topMonitorSelect" class="pill-select" title="表示モニター切替"></select>
+    <select id="topQualitySelect" class="pill-select" title="画質切替">
+      <option value="low">画質: 省通信</option>
+      <option value="mid" selected>画質: 高精細</option>
+      <option value="high">画質: 超高画質</option>
+      <option value="png">画質: 無劣化PNG</option>
+    </select>
     <button id="modeBtn" class="pill active" title="タッチ操作切替">👆 直接タッチ</button>
     <button id="rclickBtn" class="pill" title="右クリック送信">右クリック</button>
     <button id="scrollUpBtn" class="pill" title="上スクロール">▲</button>
@@ -333,9 +339,10 @@
           <div style="flex:1;min-width:130px;">
             <label style="margin-top:0">画質 / 軽さ</label>
             <select id="qualityPreset">
-              <option value="low">軽量 (8fps / 省通信)</option>
-              <option value="mid" selected>標準 (12fps / バランス)</option>
-              <option value="high">高画質 (18fps / くっきり)</option>
+              <option value="low">省通信 (70% / 10fps)</option>
+              <option value="mid" selected>標準・高精細 (原寸100% / 画質86)</option>
+              <option value="high">超高画質 (原寸100% / 画質94)</option>
+              <option value="png">文字くっきり (原寸PNG無劣化)</option>
             </select>
           </div>
           <div style="flex:1;min-width:130px;">
@@ -600,9 +607,10 @@
   function applyQualityPreset() {
     const p = $('qualityPreset').value;
     const map = {
-      low: { fps: 8, quality: 45, scale: 0.55 },
-      mid: { fps: 12, quality: 62, scale: 0.78 },
-      high: { fps: 18, quality: 78, scale: 1.0 }
+      low:  { fps: 10, quality: 68, scale: 0.7, format: 'jpeg' },
+      mid:  { fps: 10, quality: 86, scale: 1.0, format: 'jpeg' },
+      high: { fps: 14, quality: 94, scale: 1.0, format: 'jpeg' },
+      png:  { fps: 6,  quality: 100, scale: 1.0, format: 'png' }
     };
     const cfg = map[p] || map.mid;
     cfg.monitor = Number($('monitorSelect').value || 0);
@@ -679,7 +687,8 @@
       const view = new DataView(buf);
       const w = view.getUint16(0, false);
       const h = view.getUint16(2, false);
-      const blob = new Blob([buf.slice(4)], { type: 'image/jpeg' });
+      const isPng = buf.byteLength > 6 && view.getUint8(4) === 0x89 && view.getUint8(5) === 0x50;
+      const blob = new Blob([buf.slice(4)], { type: isPng ? 'image/png' : 'image/jpeg' });
       if (typeof createImageBitmap === 'function') {
         const bmp = await createImageBitmap(blob);
         if (canvas.width !== w || canvas.height !== h) {
@@ -835,7 +844,7 @@
       const moveD = Math.hypot(mid.x - tState.startMidX, mid.y - tState.startMidY);
       if (Math.abs(ratio - 1) > 0.04 || moveD > 6) tState.moved = true;
 
-      const nextZoom = Math.max(1, Math.min(5, tState.startZoom * ratio));
+      const nextZoom = Math.max(1, Math.min(8, tState.startZoom * ratio));
       const wrapRect = stageWrap.getBoundingClientRect();
       const cx = wrapRect.left + wrapRect.width / 2;
       const cy = wrapRect.top + wrapRect.height / 2;
@@ -1063,7 +1072,13 @@
   });
 
   // Settings & Monitor controls
-  $('qualityPreset').addEventListener('change', applyQualityPreset);
+  function onQualityChange(val) {
+    $('qualityPreset').value = val;
+    $('topQualitySelect').value = val;
+    applyQualityPreset();
+  }
+  $('qualityPreset').addEventListener('change', (e) => onQualityChange(e.target.value));
+  $('topQualitySelect').addEventListener('change', (e) => onQualityChange(e.target.value));
   function onMonitorChange(val) {
     $('monitorSelect').value = val;
     $('topMonitorSelect').value = val;
