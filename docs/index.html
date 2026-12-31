@@ -107,12 +107,10 @@
     overflow: hidden; touch-action: none;
   }
   #screenCanvas {
-    max-width: 100%; max-height: 100%;
-    object-fit: contain; display: block;
+    width: 100%; height: 100%;
+    display: block;
     user-select: none; -webkit-user-select: none;
     touch-action: none;
-    transform-origin: center center;
-    will-change: transform;
   }
   .pill-select {
     width: auto !important; padding: 4px 8px !important; border-radius: 8px !important;
@@ -217,7 +215,7 @@
         <h1>PCリモート</h1>
       </div>
     </div>
-    <p class="sub">パスワードを入力して自宅PCに接続します</p>
+    <p class="sub">パスワードを入力して自宅PCに接続します (v3 高精細)</p>
 
     <form id="loginForm">
       <label for="pwInput">パスワード</label>
@@ -243,10 +241,10 @@
     <span id="statText" class="stat">接続中...</span>
     <select id="topMonitorSelect" class="pill-select" title="表示モニター切替"></select>
     <select id="topQualitySelect" class="pill-select" title="画質切替">
+      <option value="png" selected>画質: 無劣化PNG</option>
+      <option value="high">画質: 滑らか高画質</option>
+      <option value="mid">画質: 標準JPEG</option>
       <option value="low">画質: 省通信</option>
-      <option value="mid" selected>画質: 高精細</option>
-      <option value="high">画質: 超高画質</option>
-      <option value="png">画質: 無劣化PNG</option>
     </select>
     <button id="modeBtn" class="pill active" title="タッチ操作切替">👆 直接タッチ</button>
     <button id="rclickBtn" class="pill" title="右クリック送信">右クリック</button>
@@ -339,10 +337,10 @@
           <div style="flex:1;min-width:130px;">
             <label style="margin-top:0">画質 / 軽さ</label>
             <select id="qualityPreset">
-              <option value="low">省通信 (70% / 10fps)</option>
-              <option value="mid" selected>標準・高精細 (原寸100% / 画質86)</option>
-              <option value="high">超高画質 (原寸100% / 画質94)</option>
-              <option value="png">文字くっきり (原寸PNG無劣化)</option>
+              <option value="png" selected>文字くっきり (原寸PNG無劣化 / 8fps)</option>
+              <option value="high">滑らか高画質 (原寸JPEG92 / 15fps)</option>
+              <option value="mid">標準 (原寸JPEG84 / 12fps)</option>
+              <option value="low">省通信 (70% JPEG68 / 10fps)</option>
             </select>
           </div>
           <div style="flex:1;min-width:130px;">
@@ -453,10 +451,17 @@
   let lastFpsTs = performance.now();
   let rendering = false;
   let pendingFrame = null;
+  let latestBmp = null;
+  let srcW = 0;
+  let srcH = 0;
+  let viewW = 0;
+  let viewH = 0;
+  let viewDpr = 1;
   let hostName = '';
 
   const canvas = $('screenCanvas');
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const stageWrap = $('stageWrap');
 
   // Auto-detect repo from GitHub Pages URL
   (function initRepoDefault() {
@@ -575,6 +580,7 @@
 
       renderButtons();
       renderMonitors();
+      syncCanvasSize();
       if (data.status && data.status.locked) showOverlay(data.status.message);
       else hideOverlay();
 
@@ -607,29 +613,89 @@
   function applyQualityPreset() {
     const p = $('qualityPreset').value;
     const map = {
-      low:  { fps: 10, quality: 68, scale: 0.7, format: 'jpeg' },
-      mid:  { fps: 10, quality: 86, scale: 1.0, format: 'jpeg' },
-      high: { fps: 14, quality: 94, scale: 1.0, format: 'jpeg' },
-      png:  { fps: 6,  quality: 100, scale: 1.0, format: 'png' }
+      png:  { fps: 8,  quality: 100, scale: 1.0, format: 'png' },
+      high: { fps: 15, quality: 92,  scale: 1.0, format: 'jpeg' },
+      mid:  { fps: 12, quality: 84,  scale: 1.0, format: 'jpeg' },
+      low:  { fps: 10, quality: 68,  scale: 0.7, format: 'jpeg' }
     };
-    const cfg = map[p] || map.mid;
+    const cfg = map[p] || map.png;
     cfg.monitor = Number($('monitorSelect').value || 0);
     wsSend({ cmd: 'config', ...cfg });
   }
 
-  function applyTransform() {
-    if (zoomScale <= 1.01) {
+  function getImageRect() {
+    if (!srcW || !srcH || !viewW || !viewH) {
+      return { left: 0, top: 0, width: viewW || 1, height: viewH || 1 };
+    }
+    const fitScale = Math.min(viewW / srcW, viewH / srcH);
+    const drawW = srcW * fitScale * zoomScale;
+    const drawH = srcH * fitScale * zoomScale;
+    return {
+      left: (viewW - drawW) / 2 + panX,
+      top: (viewH - drawH) / 2 + panY,
+      width: drawW,
+      height: drawH
+    };
+  }
+
+  function clampPan() {
+    if (zoomScale <= 1.01 || !srcW || !srcH || !viewW || !viewH) {
       zoomScale = 1;
       panX = 0;
       panY = 0;
-    } else {
-      const wrap = $('stageWrap').getBoundingClientRect();
-      const maxX = wrap.width * (zoomScale - 0.6);
-      const maxY = wrap.height * (zoomScale - 0.6);
-      panX = Math.max(-maxX, Math.min(maxX, panX));
-      panY = Math.max(-maxY, Math.min(maxY, panY));
+      return;
     }
-    canvas.style.transform = `translate(${panX.toFixed(1)}px, ${panY.toFixed(1)}px) scale(${zoomScale.toFixed(3)})`;
+    const fitScale = Math.min(viewW / srcW, viewH / srcH);
+    const drawW = srcW * fitScale * zoomScale;
+    const drawH = srcH * fitScale * zoomScale;
+    const maxX = Math.max(0, (drawW - viewW) / 2);
+    const maxY = Math.max(0, (drawH - viewH) / 2);
+    panX = Math.max(-maxX, Math.min(maxX, panX));
+    panY = Math.max(-maxY, Math.min(maxY, panY));
+  }
+
+  function renderScene() {
+    if (!canvas.width || !canvas.height) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (!latestBmp) return;
+    const r = getImageRect();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(
+      latestBmp,
+      Math.round(r.left * viewDpr),
+      Math.round(r.top * viewDpr),
+      Math.round(r.width * viewDpr),
+      Math.round(r.height * viewDpr)
+    );
+  }
+
+  function syncCanvasSize() {
+    const r = stageWrap.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    viewW = r.width;
+    viewH = r.height;
+    viewDpr = Math.min(window.devicePixelRatio || 1, 3);
+    const pw = Math.max(1, Math.round(viewW * viewDpr));
+    const ph = Math.max(1, Math.round(viewH * viewDpr));
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
+    clampPan();
+    renderScene();
+  }
+
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => syncCanvasSize()).observe(stageWrap);
+  }
+  window.addEventListener('resize', syncCanvasSize);
+
+  function applyTransform() {
+    clampPan();
+    renderScene();
     $('zoomBtn').textContent = `🔍 ${Math.round(zoomScale * 100)}%`;
     $('zoomBtn').classList.toggle('active', zoomScale > 1.01);
   }
@@ -691,19 +757,22 @@
       const blob = new Blob([buf.slice(4)], { type: isPng ? 'image/png' : 'image/jpeg' });
       if (typeof createImageBitmap === 'function') {
         const bmp = await createImageBitmap(blob);
-        if (canvas.width !== w || canvas.height !== h) {
-          canvas.width = w;
-          canvas.height = h;
-        }
-        ctx.drawImage(bmp, 0, 0, w, h);
-        bmp.close();
+        if (latestBmp && typeof latestBmp.close === 'function') latestBmp.close();
+        latestBmp = bmp;
+        srcW = w;
+        srcH = h;
+        if (!viewW || !viewH) syncCanvasSize();
+        else renderScene();
       } else {
         await new Promise((resolve) => {
           const url = URL.createObjectURL(blob);
           const img = new Image();
           img.onload = () => {
-            if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-            ctx.drawImage(img, 0, 0, w, h);
+            latestBmp = img;
+            srcW = w;
+            srcH = h;
+            if (!viewW || !viewH) syncCanvasSize();
+            else renderScene();
             URL.revokeObjectURL(url);
             resolve();
           };
@@ -726,13 +795,16 @@
     else rendering = false;
   }
 
-  // Coordinate helper
+  // Coordinate helper (exact against Retina camera viewport)
   function getNormPos(clientX, clientY) {
-    const r = canvas.getBoundingClientRect();
+    const wrap = stageWrap.getBoundingClientRect();
+    const r = getImageRect();
     if (!r.width || !r.height) return { x: 0.5, y: 0.5 };
+    const lx = clientX - wrap.left;
+    const ly = clientY - wrap.top;
     return {
-      x: Math.max(0, Math.min(1, (clientX - r.left) / r.width)),
-      y: Math.max(0, Math.min(1, (clientY - r.top) / r.height))
+      x: Math.max(0, Math.min(1, (lx - r.left) / r.width)),
+      y: Math.max(0, Math.min(1, (ly - r.top) / r.height))
     };
   }
 
@@ -769,7 +841,6 @@
   // Mobile Touch events (Direct mode, Trackpad mode, and 2-finger Pinch Zoom & Pan)
   let tState = null;
   let lastTapTs = 0;
-  const stageWrap = $('stageWrap');
 
   function touchDist(a, b) {
     return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
